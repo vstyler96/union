@@ -1,0 +1,70 @@
+# =============================================================================
+# Union Desktop - Build Options
+# =============================================================================
+#
+# Configure these options when setting up the build:
+#   meson setup builddir -Denable_launcher=false -Denable_kwallet=true
+#
+# Or reconfigure an existing build:
+#   meson configure builddir -Denable_dash=false
+#
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Component Toggles
+# ---------------------------------------------------------------------------
+# Each component can be built independently. The panel is always built
+# (it's the core component), but launcher and dash can be disabled
+# for faster iteration during development.
+
+option(
+  'enable_launcher',
+  type : 'boolean',
+  value : true,
+  description : 'Build the Launcher sidebar component (QML-based)',
+)
+
+option(
+  'enable_dash',
+  type : 'boolean',
+  value : true,
+  description : 'Build the Dash search overlay component (QML-based)',
+)
+
+# ---------------------------------------------------------------------------
+# Optional Feature Toggles
+# ---------------------------------------------------------------------------
+# These control optional integrations that may not be available on all
+# systems or needed during development.
+
+option(
+  'enable_kwallet',
+  type : 'boolean',
+  value : false,
+  description : 'Enable KWallet integration for credential sharing with Plasma',
+)
+
+option(
+  'enable_network_indicator',
+  type : 'boolean',
+  value : false,
+  description : 'Enable the NetworkManager-based network indicator in the panel',
+)
+
+option(
+  'enable_file_search',
+  type : 'boolean',
+  value : false,
+  description : 'Enable Baloo-based file search in the Dash component',
+)
+
+# ---------------------------------------------------------------------------
+# Session Installation
+# ---------------------------------------------------------------------------
+
+option(
+  'install_session',
+  type : 'boolean',
+  value : true,
+  description : 'Install session files (.desktop entry for display managers)',
+)

@@ -1,0 +1,22 @@
+# =============================================================================
+# D-Bus Service File: org.union.Dash
+# =============================================================================
+#
+# Enables D-Bus auto-activation for the Union Dash search overlay.
+# The Dash is not started with the session -- it is launched on demand
+# when the user presses the Super key. The shortcut handler in
+# union-launcher calls org.union.Dash.Toggle() over D-Bus, which
+# triggers the D-Bus daemon to start union-dash via this service file
+# if it is not already running.
+#
+# This on-demand activation pattern saves memory and startup time by
+# only loading the Dash (and its QML engine) when actually needed.
+#
+# This file is installed to:
+#   /usr/share/dbus-1/services/org.union.Dash.service
+#
+# =============================================================================
+
+[D-BUS Service]
+Name=org.union.Dash
+Exec=/usr/bin/union-dash

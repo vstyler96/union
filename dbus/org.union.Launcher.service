@@ -1,0 +1,16 @@
+# =============================================================================
+# D-Bus Service File: org.union.Launcher
+# =============================================================================
+#
+# Enables D-Bus auto-activation for the Union Launcher sidebar component.
+# If the launcher crashes and another component tries to communicate with it,
+# the D-Bus daemon will restart it automatically.
+#
+# This file is installed to:
+#   /usr/share/dbus-1/services/org.union.Launcher.service
+#
+# =============================================================================
+
+[D-BUS Service]
+Name=org.union.Launcher
+Exec=/usr/bin/union-launcher

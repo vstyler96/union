@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/">
+        <file>qml/Launcher.qml</file>
+        <file>qml/AppIcon.qml</file>
+        <file>qml/Quicklist.qml</file>
+    </qresource>
+</RCC>

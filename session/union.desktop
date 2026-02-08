@@ -1,0 +1,25 @@
+[Desktop Entry]
+# =============================================================================
+# Union Desktop - Display Manager Session Entry
+# =============================================================================
+#
+# Installed to /usr/share/xsessions/ so display managers (SDDM, GDM,
+# LightDM) show "Union Desktop" as a selectable session on the login screen.
+#
+# Type=XSession is the correct type for display manager session entries
+# (not Application). This tells the DM to treat it as a full desktop session.
+#
+# DesktopNames=Union;KDE; is critical: it tells xdg-desktop-portal to use
+# the KDE portal backend (native Qt file dialogs, screen sharing, etc.)
+# while also allowing Union-specific portal overrides in the future.
+#
+# See: https://specifications.freedesktop.org/desktop-entry-spec/latest/
+# =============================================================================
+
+Type=XSession
+Name=Union Desktop
+Comment=Unity 10.10-inspired desktop environment built on Qt6 and KDE Frameworks
+Exec=union-session
+TryExec=union-session
+Icon=union-desktop
+DesktopNames=Union;KDE;

@@ -1,0 +1,218 @@
+#!/bin/bash
+# =============================================================================
+# Union Desktop - Session Startup Script
+# =============================================================================
+#
+# This script is executed by the display manager (SDDM, GDM, LightDM) when
+# the user selects "Union Desktop" at the login screen. It:
+#
+#   1. Sets XDG environment variables for the Union session
+#   2. Starts KDE integration services (KWallet, Polkit agent, portals)
+#   3. Starts KWin as the window manager (shared with Plasma)
+#   4. Launches union-panel and union-launcher as separate processes
+#   5. Monitors component health and restarts them on crash
+#   6. Cleans up everything when KWin exits (logout/shutdown)
+#
+# Architecture Notes:
+#   - Components are separate binaries for crash isolation (one crashing
+#     doesn't bring down the whole session)
+#   - Components communicate via D-Bus (org.union.Panel, org.union.Launcher,
+#     org.union.Dash)
+#   - union-dash is NOT started here -- it is activated on demand via D-Bus
+#     when the user presses Super (see dbus/org.union.Dash.service)
+#   - KDE services (KWallet, Baloo, etc.) are shared with Plasma, so users
+#     can switch between Plasma and Union without re-entering passwords
+#
+# =============================================================================
+
+set -euo pipefail
+
+# ---------------------------------------------------------------------------
+# XDG Environment Variables
+# ---------------------------------------------------------------------------
+# These variables control desktop integration behavior across the entire
+# session. They affect portal selection, theme loading, and how applications
+# identify the running desktop environment.
+
+# DESKTOP_SESSION: Legacy variable used by some DMs and older applications
+# to identify the session type.
+export DESKTOP_SESSION=union
+
+# XDG_CURRENT_DESKTOP: Semicolon-separated list of desktop names.
+# "Union" allows Union-specific behavior; "KDE" tells xdg-desktop-portal
+# to use the KDE portal backend (xdg-desktop-portal-kde), which provides
+# native Qt file dialogs, screen sharing, and notification support.
+# Order matters: Union takes priority for any Union-specific portals.
+export XDG_CURRENT_DESKTOP="Union:KDE"
+
+# XDG_SESSION_TYPE: The display server protocol in use.
+# Default to x11; Wayland support is planned for future releases.
+export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-x11}"
+
+# XDG_SESSION_DESKTOP: Used by systemd and logind to identify the session.
+export XDG_SESSION_DESKTOP=union
+
+# Ensure standard XDG base directories are set (with fallbacks per spec)
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+
+# Create the Union-specific config directory for launcher pinned apps,
+# panel settings, and other per-user configuration.
+mkdir -p "$XDG_CONFIG_HOME/union"
+
+# ---------------------------------------------------------------------------
+# D-Bus Session Bus
+# ---------------------------------------------------------------------------
+# The display manager usually provides a D-Bus session bus, but if we are
+# started manually (e.g., from a TTY via startx), we need to ensure one
+# exists. All Union IPC depends on the session bus.
+
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    eval "$(dbus-launch --sh-syntax)"
+    export DBUS_SESSION_BUS_ADDRESS
+fi
+
+# ---------------------------------------------------------------------------
+# KDE Integration Services
+# ---------------------------------------------------------------------------
+# Start KDE services that Union shares with Plasma. By reusing the same
+# services, users get seamless credential sharing, file indexing, and
+# privilege escalation across desktop environments.
+
+# KWallet daemon: encrypted credential storage shared with Plasma.
+# Applications using KWallet (e.g., KDE Connect, NetworkManager) will
+# use the same wallet database regardless of which DE is running.
+if command -v kwalletd6 >/dev/null 2>&1; then
+    kwalletd6 &
+fi
+
+# Polkit authentication agent: shows graphical password prompts when
+# applications request elevated privileges (package installation, disk
+# mounting, systemd service management, etc.).
+if command -v /usr/lib/polkit-kde-authentication-agent-1 >/dev/null 2>&1; then
+    /usr/lib/polkit-kde-authentication-agent-1 &
+fi
+
+# XDG Desktop Portal: provides standardized APIs for sandboxed and
+# non-sandboxed applications to access system features (file chooser,
+# screen capture, notifications, etc.). The KDE backend renders native
+# Qt dialogs that match the Union aesthetic.
+if command -v xdg-desktop-portal >/dev/null 2>&1; then
+    xdg-desktop-portal &
+fi
+if command -v xdg-desktop-portal-kde >/dev/null 2>&1; then
+    xdg-desktop-portal-kde &
+fi
+
+# Baloo file indexer: indexes file names and content for the Dash's file
+# search lens. Shared with Plasma so re-indexing is not needed.
+if command -v baloo_file >/dev/null 2>&1; then
+    baloo_file &
+fi
+
+# ---------------------------------------------------------------------------
+# Window Manager: KWin
+# ---------------------------------------------------------------------------
+# KWin is the window manager and compositor, shared with Plasma. Using KWin
+# provides Union with:
+#   - Window decorations and compositing (blur, transparency, shadows)
+#   - Virtual desktop / activity support
+#   - Window snapping, tiling, and overview effects
+#   - KWin scripts and effects compatibility
+#   - Panel strut support (so maximized windows don't overlap the panel)
+#
+# The --replace flag gracefully replaces any currently running WM.
+
+if [ "$XDG_SESSION_TYPE" = "wayland" ]; then
+    kwin_wayland &
+else
+    kwin_x11 --replace &
+fi
+KWIN_PID=$!
+
+# Give KWin time to initialize, register on D-Bus, and set up the
+# compositor before Union components try to set window properties
+# (struts, dock hints, etc.)
+sleep 1
+
+# ---------------------------------------------------------------------------
+# Union Desktop Components
+# ---------------------------------------------------------------------------
+# Each component runs as a separate process. PIDs are tracked for health
+# monitoring. Components self-register on D-Bus:
+#   - org.union.Panel    (union-panel)
+#   - org.union.Launcher (union-launcher)
+#   - org.union.Dash     (on-demand via D-Bus activation)
+
+union-panel &
+PANEL_PID=$!
+
+union-launcher &
+LAUNCHER_PID=$!
+
+# Note: union-dash is NOT started here. It is launched on demand when the
+# user presses the Super key. The KGlobalAccel shortcut in union-launcher
+# sends a D-Bus activation request, and the D-Bus daemon starts union-dash
+# automatically using the org.union.Dash.service file.
+
+# ---------------------------------------------------------------------------
+# Component Health Monitor
+# ---------------------------------------------------------------------------
+# Monitor component PIDs and restart crashed components. This loop runs
+# every 2 seconds until KWin exits (indicating logout or shutdown).
+#
+# A restart counter prevents infinite crash loops: after MAX_RESTARTS
+# consecutive crashes, the component is left dead rather than restarted.
+
+MAX_RESTARTS=5
+PANEL_RESTARTS=0
+LAUNCHER_RESTARTS=0
+
+while kill -0 "$KWIN_PID" 2>/dev/null; do
+    # Check if panel is still alive
+    if ! kill -0 "$PANEL_PID" 2>/dev/null; then
+        if [ "$PANEL_RESTARTS" -lt "$MAX_RESTARTS" ]; then
+            PANEL_RESTARTS=$((PANEL_RESTARTS + 1))
+            echo "union-session: panel crashed, restarting ($PANEL_RESTARTS/$MAX_RESTARTS)..." >&2
+            union-panel &
+            PANEL_PID=$!
+        fi
+    fi
+
+    # Check if launcher is still alive
+    if ! kill -0 "$LAUNCHER_PID" 2>/dev/null; then
+        if [ "$LAUNCHER_RESTARTS" -lt "$MAX_RESTARTS" ]; then
+            LAUNCHER_RESTARTS=$((LAUNCHER_RESTARTS + 1))
+            echo "union-session: launcher crashed, restarting ($LAUNCHER_RESTARTS/$MAX_RESTARTS)..." >&2
+            union-launcher &
+            LAUNCHER_PID=$!
+        fi
+    fi
+
+    sleep 2
+done
+
+# ---------------------------------------------------------------------------
+# Session Cleanup
+# ---------------------------------------------------------------------------
+# KWin has exited (user logged out or system is shutting down).
+# Send SIGTERM for graceful shutdown, wait briefly, then force-kill.
+
+echo "union-session: KWin exited, shutting down Union Desktop..." >&2
+
+# Graceful shutdown
+kill "$PANEL_PID" 2>/dev/null || true
+kill "$LAUNCHER_PID" 2>/dev/null || true
+
+# Also stop any on-demand dash instances
+pkill -f union-dash 2>/dev/null || true
+
+# Wait for graceful exit
+sleep 1
+
+# Force-kill anything still lingering
+kill -9 "$PANEL_PID" 2>/dev/null || true
+kill -9 "$LAUNCHER_PID" 2>/dev/null || true
+
+echo "union-session: Session ended." >&2

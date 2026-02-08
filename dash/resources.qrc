@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/">
+        <file>qml/Dash.qml</file>
+        <file>qml/SearchResults.qml</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,20 @@
+# =============================================================================
+# D-Bus Service File: org.union.Panel
+# =============================================================================
+#
+# Enables D-Bus auto-activation for the Union Panel component.
+# When another component (e.g., the launcher) calls a method on
+# org.union.Panel and the panel is not running, the D-Bus daemon will
+# automatically start union-panel using the Exec line below.
+#
+# This file is installed to:
+#   /usr/share/dbus-1/services/org.union.Panel.service
+#
+# The [D-BUS Service] section is the standard format specified by:
+#   https://dbus.freedesktop.org/doc/dbus-specification.html#message-bus-starting-services
+#
+# =============================================================================
+
+[D-BUS Service]
+Name=org.union.Panel
+Exec=/usr/bin/union-panel
